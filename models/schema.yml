@@ -1,0 +1,97 @@
+# dbt-style schema + tests mirroring the local test runner in pipeline.py.
+# PORTFOLIO PROJECT (synthetic data). In production this file lives in a
+# dbt project against Snowflake; locally the same checks run in Python
+# against SQLite and write outputs/data_quality_report.csv.
+# Test-for-test correspondence is noted in comments.
+
+version: 2
+
+sources:
+  - name: raw
+    description: Bronze layer - raw feed landed untouched (synthetic locally).
+    tables:
+      - name: raw_orders
+        loaded_at_field: loaded_at
+        freshness:            # local test: freshness_loaded_within_7d
+          warn_after: {count: 2, period: day}
+          error_after: {count: 7, period: day}
+      - name: raw_customers
+      - name: raw_products
+
+models:
+  - name: stg_orders
+    description: Silver staging - deduped, validated orders (sql/01_staging.sql).
+    columns:
+      - name: order_id
+        tests: [unique, not_null]                 # unique_order_id
+      - name: customer_id
+        tests:
+          - not_null                              # not_null_customer_id
+          - relationships:                        # relationships_customer_id
+              to: ref('stg_customers')
+              field: customer_id
+      - name: status
+        tests:
+          - accepted_values:                      # accepted_values_status
+              values: ['completed', 'cancelled', 'refunded']
+      - name: amount
+        tests:
+          - dbt_utils.expression_is_true:         # amount_non_negative
+              expression: ">= 0"
+
+  - name: stg_customers
+    description: Silver staging customers; null segment coalesced to 'unknown'.
+    columns:
+      - name: customer_id
+        tests: [unique, not_null]
+      - name: segment
+        tests: [not_null]                         # not_null_segment
+
+  - name: fct_orders
+    description: Gold fact table, one row per valid order (sql/02_marts.sql).
+    columns:
+      - name: order_id
+        tests: [unique, not_null]
+      - name: customer_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customer')
+              field: customer_id
+      - name: status
+        tests:
+          - accepted_values:
+              values: ['completed', 'cancelled', 'refunded']
+
+  - name: dim_customer
+    description: Gold customer dimension with lifetime aggregates.
+    columns:
+      - name: customer_id
+        tests: [unique, not_null]
+      - name: segment
+        tests: [not_null]
+
+  - name: daily_revenue
+    description: Gold daily revenue rollup for BI consumption.
+    columns:
+      - name: order_date
+        tests: [unique, not_null]
+      - name: completed_revenue
+        tests:
+          - dbt_utils.expression_is_true:
+              expression: ">= 0"
+
+# Singular tests (tests/ directory in a dbt project), mirroring the
+# remaining local checks:
+#   - freshness_max_order_date:
+#       SELECT 1 WHERE DATEDIFF(day, (SELECT MAX(order_date) FROM fct_orders),
+#                               CURRENT_DATE) > 2
+#   - reconciliation_silver_vs_gold_revenue:
+#       SELECT 1 WHERE (SELECT SUM(amount) FROM stg_orders
+#                       WHERE status = 'completed')
+#                   <> (SELECT SUM(amount) FROM fct_orders
+#                       WHERE status = 'completed')
+#   - reconciliation_row_accounting:
+#       SELECT 1 WHERE (SELECT COUNT(*) FROM raw_orders)
+#                   <> (SELECT COUNT(*) FROM fct_orders)
+#                    + (SELECT COUNT(*) FROM quarantine_orders)

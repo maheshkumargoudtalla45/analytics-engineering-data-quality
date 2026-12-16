@@ -1,0 +1,17 @@
+layer,test,table,failing_rows,status,detail
+bronze_raw,unique_order_id,raw_orders,60,FAIL,
+bronze_raw,not_null_customer_id,raw_orders,40,FAIL,
+bronze_raw,relationships_customer_id,raw_orders,30,FAIL,
+bronze_raw,accepted_values_status,raw_orders,20,FAIL,
+bronze_raw,amount_non_negative,raw_orders,25,FAIL,
+bronze_raw,not_null_segment,raw_customers,15,FAIL,
+bronze_raw,freshness_loaded_within_7d,raw_orders,35,FAIL,rows loaded >7 days after order_date (late-arriving)
+silver_gold,unique_order_id,fct_orders,0,PASS,
+silver_gold,not_null_customer_id,fct_orders,0,PASS,
+silver_gold,relationships_customer_id,fct_orders,0,PASS,
+silver_gold,accepted_values_status,fct_orders,0,PASS,
+silver_gold,amount_non_negative,fct_orders,0,PASS,
+silver_gold,not_null_segment,dim_customer,0,PASS,
+silver_gold,freshness_max_order_date,fct_orders,0,PASS,"max order_date=2025-06-29, lag vs 2025-06-30 = 1d (threshold 2d)"
+silver_gold,reconciliation_silver_vs_gold_revenue,fct_orders,0,PASS,"silver completed revenue=499848.73, gold=499848.73"
+silver_gold,reconciliation_row_accounting,fct_orders,0,PASS,bronze rows=5060 = gold 4886 + quarantined 174
